@@ -51,6 +51,7 @@ input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;ba
 dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);width:min(92vw,440px)}
 dialog::backdrop{background:#0008}
 dialog form{display:grid;gap:10px}
+#er{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -85,6 +86,7 @@ dialog form{display:grid;gap:10px}
     <b>Editar tarea</b>
     <input id="et" aria-label="Título" required>
     <input id="ed" type="datetime-local" aria-label="Fecha y hora">
+    <select id="er" aria-label="Repetir"><option value="">No se repite</option><option value="daily">Cada día</option><option value="weekly">Cada semana</option><option value="monthly">Cada mes</option></select>
     <div class="row"><button value="x" formnovalidate>Cancelar</button><button class="p" value="ok">Guardar cambios</button></div>
   </form>
 </dialog>
@@ -93,6 +95,7 @@ dialog form{display:grid;gap:10px}
 <script>
 const $ = s => document.querySelector(s);
 const DIAS = ['domingo','lunes','martes','miercoles','jueves','viernes','sabado'];
+const DIAS_ES = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 
 /* ---------- API ---------- */
@@ -110,47 +113,71 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 
 /* ---------- Fechas en lenguaje natural (es) ---------- */
 function parseNL(text) {
   let o = ' ' + text + ' ';
-  let s = o.toLowerCase().replace(/[áéíóú]/g, c => 'aeiou'['áéíóú'.indexOf(c)]);
+  let s = o.toLowerCase().replace(/[áéíóú]/g, c => 'aeiou'['áéíóú'.indexOf(c)]).replace(/ñ/g, 'n');
   const take = re => { const m = re.exec(s); if (!m) return null;
     s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
     o = o.slice(0, m.index) + ' ' + o.slice(m.index + m[0].length); return m; };
-  const now = new Date(); let d = null, h = null, mi = 0, hasDate = false;
+  const now = new Date(); let d = null, h = null, mi = 0, hasDate = false, rec = null, recWd = null;
 
-  let m = take(/\bdentro de (\d+|un|una|dos|tres|cuatro|cinco|diez|quince|treinta) (minutos?|horas?|dias?|semanas?)\b/);
+  // Repetición: "cada martes", "todos los días", "cada semana", "los lunes"
+  let m = take(/\b(?:cada|todos los|todas las) (lunes|martes|miercoles|jueves|viernes|sabado|domingo|dias?|semanas?|mes|meses)\b/)
+       || take(/\blos (lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/);
   if (m) {
-    const nums = { un:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, diez:10, quince:15, treinta:30 };
-    const n = nums[m[1]] || +m[1]; d = new Date(now);
-    if (m[2][0] === 'm') d.setMinutes(d.getMinutes() + n);
-    else if (m[2][0] === 'h') d.setHours(d.getHours() + n);
-    else if (m[2][0] === 'd') { d.setDate(d.getDate() + n); h = 9; hasDate = true; }
-    else { d.setDate(d.getDate() + 7 * n); h = 9; hasDate = true; }
-    if (!hasDate) { return { title: clean(o), date: d }; }
+    const w = DIAS.indexOf(m[1]);
+    if (w >= 0) { rec = 'weekly'; recWd = w; }
+    else rec = m[1][0] === 'd' ? 'daily' : m[1][0] === 's' ? 'weekly' : 'monthly';
   }
+
+  // Relativo: "dentro de 2 horas", "en una semana", "en 3 días"
+  m = take(/\b(?:dentro de|en) (\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|treinta) (minutos?|horas?|dias?|semanas?|mes|meses)\b/);
+  if (m) {
+    const nums = { un:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, diez:10, quince:15, treinta:30 };
+    const n = nums[m[1]] || +m[1], u = m[2]; d = new Date(now);
+    if (u.startsWith('mi')) d.setMinutes(d.getMinutes() + n);
+    else if (u[0] === 'h') d.setHours(d.getHours() + n);
+    else {
+      if (u[0] === 'd') d.setDate(d.getDate() + n);
+      else if (u[0] === 's') d.setDate(d.getDate() + 7 * n);
+      else d.setMonth(d.getMonth() + n);
+      h = 9; hasDate = true;
+    }
+    if (!hasDate) return { title: clean(o), date: d, rec };
+  }
+
   const per = take(/\b(?:de|por|en) la (manana|tarde|noche|madrugada)\b/);
-  const tm = take(/\ba las? (\d{1,2})(?:[:.](\d{2}))?(?: y (media|cuarto)| menos cuarto)?(?: en punto)?\b/) || take(/\b(\d{1,2}):(\d{2})\b/);
+  const tm = take(/\ba las? (\d{1,2})(?:[:.](\d{2}))?(?: y (media|cuarto)| menos cuarto)?(?: en punto)?(?: horas?| ?h)?\b/) || take(/\b(\d{1,2}):(\d{2})\b/);
   if (tm) {
     const full = tm[0]; h = +tm[1]; mi = tm[2] && /^\d/.test(tm[2]) ? +tm[2] : 0;
     if (/y media/.test(full)) mi = 30; if (/y cuarto/.test(full)) mi = 15;
     if (/menos cuarto/.test(full)) { h -= 1; mi = 45; }
     const p = per && per[1];
     if (p === 'tarde' || p === 'noche') { if (h < 12) h += 12; }
-    else if (!p && !/:/.test(full) && h >= 1 && h <= 7) h += 12;
+    else if (!p && !/:/.test(full) && !/horas?|\dh/.test(full) && h >= 1 && h <= 7) h += 12;
   } else if (per) { h = { manana: 9, tarde: 17, noche: 21, madrugada: 3 }[per[1]]; }
   m = take(/\bpasado manana\b/); if (m) { d = new Date(now); d.setDate(d.getDate() + 2); hasDate = true; }
   if (!hasDate && (m = take(/\bmanana\b/))) { d = new Date(now); d.setDate(d.getDate() + 1); hasDate = true; }
   if (!hasDate && (m = take(/\bhoy\b/))) { d = new Date(now); hasDate = true; }
   if (!hasDate && (m = take(/\b(?:el |este |proximo |el proximo )?(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/))) {
-    d = new Date(now); let diff = (DIAS.indexOf(m[1]) - now.getDay() + 7) % 7; if (diff === 0) diff = 7;
+    d = new Date(now); let diff = (DIAS.indexOf(m[1]) - now.getDay() + 7) % 7;
+    if (diff === 0) { const t0 = new Date(now); t0.setHours(h ?? 9, mi, 0, 0); if (t0 <= now) diff = 7; }
     d.setDate(d.getDate() + diff); hasDate = true;
   }
   if (!hasDate && (m = take(/\bel (\d{1,2})(?: de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))?\b/))) {
     d = new Date(now); const mes = m[2] ? MESES.indexOf(m[2]) : now.getMonth();
-    d.setMonth(mes, +m[1]); if (d < now && !hasDate) { if (m[2]) d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1); } hasDate = true;
+    d.setMonth(mes, +m[1]); if (d < now) { if (m[2]) d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1); } hasDate = true;
   }
-  if (!hasDate && h === null) return { title: clean(o), date: null };
-  if (!hasDate) { d = new Date(now); d.setHours(h, mi, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); return { title: clean(o), date: d }; }
+  if (rec && !hasDate) {
+    d = new Date(now);
+    if (recWd !== null) d.setDate(d.getDate() + ((recWd - now.getDay() + 7) % 7));
+    hasDate = true;
+  }
+  if (!hasDate && h === null) return { title: clean(o), date: null, rec: null };
+  if (!hasDate) { d = new Date(now); d.setHours(h, mi, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); return { title: clean(o), date: d, rec: null }; }
   d.setHours(h ?? 9, mi, 0, 0);
-  return { title: clean(o), date: d };
+  if (rec && d <= now) { // la primera ocurrencia ya pasó hoy: salta a la siguiente
+    if (rec === 'daily') d.setDate(d.getDate() + 1); else if (rec === 'weekly') d.setDate(d.getDate() + 7); else d.setMonth(d.getMonth() + 1);
+  }
+  return { title: clean(o), date: d, rec };
 }
 function clean(t) {
   t = t.replace(/\s+/g, ' ').trim()
@@ -163,6 +190,13 @@ const pad = n => String(n).padStart(2, '0');
 const toLocalInput = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmt = d => d ? new Date(d).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Sin fecha';
 const isLate = t => t.due && new Date(t.due) < new Date();
+const recName = (r, due) => r === 'daily' ? 'cada día' : r === 'monthly' ? 'cada mes' : 'cada ' + DIAS_ES[new Date(due).getDay()];
+const meta = t => (isLate(t) ? 'Vencida · ' : '') + fmt(t.due) + (t.recurrence ? ' · 🔁 ' + recName(t.recurrence, t.due) : '');
+function nextDue(t) {
+  const d = new Date(t.due), now = new Date();
+  do { if (t.recurrence === 'daily') d.setDate(d.getDate() + 1); else if (t.recurrence === 'weekly') d.setDate(d.getDate() + 7); else d.setMonth(d.getMonth() + 1); } while (d <= now);
+  return d;
+}
 
 /* ---------- Voz ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -194,7 +228,7 @@ function speakText(t) {
 let tasks = [];
 function preview() {
   const r = parseNL($('#in').value);
-  $('#chip').textContent = r.date ? '📅 ' + fmt(r.date) + (r.title ? ' · ' + r.title : '') : '';
+  $('#chip').textContent = r.date ? '📅 ' + fmt(r.date) + (r.rec ? ' · 🔁 ' + recName(r.rec, r.date) : '') + (r.title ? ' · ' + r.title : '') : '';
 }
 async function load() {
   try { tasks = await api('GET'); } catch (e) { toast(e.message); }
@@ -205,7 +239,7 @@ function renderList() {
   const el = $('#list');
   if (!tasks.length) { el.innerHTML = '<p class="empty">No tienes tareas. Escribe una arriba o pulsa 🎤 y dila en voz alta.</p>'; return; }
   el.innerHTML = tasks.map(t => `<div class="t ${isLate(t) ? 'late' : ''}">
-    <div class="tx"><b></b><div class="when">${isLate(t) ? 'Vencida · ' : ''}${fmt(t.due)}</div></div>
+    <div class="tx"><b></b><div class="when">${meta(t)}</div></div>
     <button data-e="${t.id}" aria-label="Editar">✏️</button><button data-d="${t.id}" aria-label="Eliminar">🗑️</button></div>`).join('');
   [...el.querySelectorAll('b')].forEach((b, i) => b.textContent = tasks[i].title);
 }
@@ -214,7 +248,7 @@ async function addTask() {
   const r = parseNL(raw); const manual = $('#due').value;
   const due = manual ? new Date(manual) : r.date;
   try {
-    await api('POST', { title: r.title || raw, due: due ? due.toISOString() : null });
+    await api('POST', { title: r.title || raw, due: due ? due.toISOString() : null, recurrence: r.rec || null });
     $('#in').value = ''; $('#due').value = ''; $('#chip').textContent = ''; toast('Tarea añadida'); load();
   } catch (e) { toast(e.message); }
 }
@@ -225,12 +259,12 @@ $('#list').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.d) { await api('DELETE', null, '?id=' + b.dataset.d); toast('Tarea eliminada'); load(); }
   if (b.dataset.e) { const t = tasks.find(x => x.id == b.dataset.e);
-    $('#et').value = t.title; $('#ed').value = t.due ? toLocalInput(new Date(t.due)) : ''; $('#dlg').dataset.id = t.id; $('#dlg').showModal(); }
+    $('#et').value = t.title; $('#ed').value = t.due ? toLocalInput(new Date(t.due)) : ''; $('#er').value = t.recurrence || ''; $('#dlg').dataset.id = t.id; $('#dlg').showModal(); }
 };
 $('#dlg').addEventListener('close', async () => {
   if ($('#dlg').returnValue !== 'ok') return;
   const d = $('#ed').value;
-  await api('PUT', { id: +$('#dlg').dataset.id, title: $('#et').value.trim(), due: d ? new Date(d).toISOString() : null });
+  await api('PUT', { id: +$('#dlg').dataset.id, title: $('#et').value.trim(), due: d ? new Date(d).toISOString() : null, recurrence: $('#er').value || null });
   toast('Cambios guardados'); load();
 });
 
@@ -256,7 +290,7 @@ function renderReview() {
   rv.innerHTML = `<p class="cnt">Tarea ${idx + 1} de ${batch.length}</p>
   <div class="deck">${nx ? '<div class="card back"></div>' : ''}
     <div class="card ${isLate(t) ? 'late' : ''}" id="top"><span class="hint l">Eliminar</span><span class="hint r">Guardar</span>
-      <h2></h2><div class="when">${isLate(t) ? 'Vencida · ' : ''}${fmt(t.due)}</div></div></div>
+      <h2></h2><div class="when">${meta(t)}</div></div></div>
   <div class="act"><button class="del" id="bd">✕ Eliminar</button><button class="ok" id="bo">✓ Guardar</button><button class="skip" id="bs">⏭ Saltar (dejar pendiente)</button></div>
   <div class="ctl"><button id="pz">⏸ Pausa</button><button id="rp">🔁 Repetir</button>
     <select id="sp" aria-label="Velocidad">${[.8, 1, 1.25, 1.5].map(v => `<option value="${v}" ${v == TTS.rate ? 'selected' : ''}>${v}×</option>`).join('')}</select></div>`;
@@ -282,9 +316,13 @@ async function fling(dir) {
   const t = batch[idx], el = $('#top'); if (!t || !el) return;
   el.onpointerdown = null; el.style.transition = 'transform .25s, opacity .25s';
   el.style.transform = `translateX(${dir * 500}px) rotate(${dir * 20}deg)`; el.style.opacity = 0;
-  try { dir < 0 ? await api('DELETE', null, '?id=' + t.id) : await api('PUT', { id: t.id, status: 'done' }); }
-  catch (e) { toast(e.message); }
-  toast(dir < 0 ? 'Eliminada' : 'Guardada como hecha');
+  let msg = dir < 0 ? 'Eliminada' : 'Guardada como hecha';
+  try {
+    if (dir < 0) await api('DELETE', null, '?id=' + t.id);
+    else if (t.recurrence && t.due) { const nx = nextDue(t); await api('PUT', { id: t.id, due: nx.toISOString() }); skipped.add(t.id); msg = 'Hecha. Próxima: ' + fmt(nx); }
+    else await api('PUT', { id: t.id, status: 'done' });
+    toast(msg);
+  } catch (e) { toast(e.message); }
   setTimeout(() => { idx++; renderReview(); }, 220);
 }
 
