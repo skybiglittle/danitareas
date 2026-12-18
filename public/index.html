@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tareas por voz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f4bff">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8ecf1;--card:#fff;--ink:#14202b;--mute:#5d6b79;--line:#cfd7e0;--acc:#2f4bff;--late:#d6322e;--ok:#1e8e5a;--f:'Bricolage Grotesque',system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1720;--card:#192431;--ink:#eaf0f6;--mute:#93a3b3;--line:#2a3a4a;--acc:#7b8dff;--late:#ff6b66;--ok:#4cd08d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.4 var(--f);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-weight:800;font-size:28px;margin:8px 0 14px;letter-spacing:-.02em}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;min-height:44px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+nav{display:flex;gap:6px;margin-bottom:16px}
+nav button{flex:1;font-weight:600}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.add{display:grid;gap:8px;background:var(--card);padding:12px;border-radius:14px;border:1px solid var(--line);margin-bottom:18px}
+.row{display:flex;gap:8px}
+input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px}
+.mic{width:52px;font-size:20px;flex:none}
+.mic.on{background:var(--late);color:#fff;border-color:var(--late)}
+.chip{font-size:14px;color:var(--acc);min-height:20px}
+.t{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:10px 10px 10px 14px;margin-bottom:8px}
+.t.late{border-left-color:var(--late)}
+.t .tx{flex:1;min-width:0}.t b{font-weight:600;word-break:break-word}
+.when{font-size:14px;color:var(--mute)}.late .when{color:var(--late);font-weight:600}
+.t button{padding:6px 10px;min-height:40px}
+.empty{color:var(--mute);text-align:center;padding:32px 8px}
+/* repaso */
+.deck{position:relative;height:290px;margin:8px 0 14px;touch-action:pan-y}
+.card{position:absolute;inset:0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;justify-content:center;gap:10px;touch-action:pan-y;user-select:none;will-change:transform}
+.card h2{font-size:26px;line-height:1.15;margin:0;font-weight:800;letter-spacing:-.01em}
+.card.late .when{font-size:16px}
+.card .hint{position:absolute;top:14px;font-weight:800;opacity:0;font-size:18px}
+.hint.l{left:18px;color:var(--late)}.hint.r{right:18px;color:var(--ok)}
+.card.back{transform:scale(.95) translateY(10px);opacity:.7}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.act .del{color:var(--late);border-color:var(--late)}.act .ok{color:var(--ok);border-color:var(--ok)}
+.ctl{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.cnt{text-align:center;color:var(--mute);margin:0 0 6px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);width:min(92vw,440px)}
+dialog::backdrop{background:#0008}
+dialog form{display:grid;gap:10px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Tareas</h1>
+  <nav role="tablist">
+    <button role="tab" id="tL" aria-selected="true">Lista</button>
+    <button role="tab" id="tR" aria-selected="false">Repaso</button>
+  </nav>
+
+  <section id="vL">
+    <div class="add">
+      <div class="row">
+        <input id="in" placeholder="Ej: llamar al médico mañana a las 10" autocomplete="off">
+        <button class="mic" id="mic" aria-label="Dictar tarea">🎤</button>
+      </div>
+      <div class="chip" id="chip" aria-live="polite"></div>
+      <div class="row"><input id="due" type="datetime-local" aria-label="Fecha y hora"><button class="p" id="add">Añadir</button></div>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section id="vR" hidden>
+    <div id="rv"></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="ef">
+    <b>Editar tarea</b>
+    <input id="et" aria-label="Título" required>
+    <input id="ed" type="datetime-local" aria-label="Fecha y hora">
+    <div class="row"><button value="x" formnovalidate>Cancelar</button><button class="p" value="ok">Guardar cambios</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const DIAS = ['domingo','lunes','martes','miercoles','jueves','viernes','sabado'];
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+
+/* ---------- API ---------- */
+async function api(method, body, qs = '') {
+  const r = await fetch('/api/tasks' + qs, {
+    method, headers: { 'Content-Type': 'application/json', 'x-key': localStorage.key_app || '' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (r.status === 401) { const k = prompt('Clave de la app:'); if (k) { localStorage.key_app = k; return api(method, body, qs); } }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Error de servidor');
+  return r.json();
+}
+function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 2600); }
+
+/* ---------- Fechas en lenguaje natural (es) ---------- */
+function parseNL(text) {
+  let o = ' ' + text + ' ';
+  let s = o.toLowerCase().replace(/[áéíóú]/g, c => 'aeiou'['áéíóú'.indexOf(c)]);
+  const take = re => { const m = re.exec(s); if (!m) return null;
+    s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
+    o = o.slice(0, m.index) + ' ' + o.slice(m.index + m[0].length); return m; };
+  const now = new Date(); let d = null, h = null, mi = 0, hasDate = false;
+
+  let m = take(/\bdentro de (\d+|un|una|dos|tres|cuatro|cinco|diez|quince|treinta) (minutos?|horas?|dias?|semanas?)\b/);
+  if (m) {
+    const nums = { un:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, diez:10, quince:15, treinta:30 };
+    const n = nums[m[1]] || +m[1]; d = new Date(now);
+    if (m[2][0] === 'm') d.setMinutes(d.getMinutes() + n);
+    else if (m[2][0] === 'h') d.setHours(d.getHours() + n);
+    else if (m[2][0] === 'd') { d.setDate(d.getDate() + n); h = 9; hasDate = true; }
+    else { d.setDate(d.getDate() + 7 * n); h = 9; hasDate = true; }
+    if (!hasDate) { return { title: clean(o), date: d }; }
+  }
+  const per = take(/\b(?:de|por|en) la (manana|tarde|noche|madrugada)\b/);
+  const tm = take(/\ba las? (\d{1,2})(?:[:.](\d{2}))?(?: y (media|cuarto)| menos cuarto)?(?: en punto)?\b/) || take(/\b(\d{1,2}):(\d{2})\b/);
+  if (tm) {
+    const full = tm[0]; h = +tm[1]; mi = tm[2] && /^\d/.test(tm[2]) ? +tm[2] : 0;
+    if (/y media/.test(full)) mi = 30; if (/y cuarto/.test(full)) mi = 15;
+    if (/menos cuarto/.test(full)) { h -= 1; mi = 45; }
+    const p = per && per[1];
+    if (p === 'tarde' || p === 'noche') { if (h < 12) h += 12; }
+    else if (!p && !/:/.test(full) && h >= 1 && h <= 7) h += 12;
+  } else if (per) { h = { manana: 9, tarde: 17, noche: 21, madrugada: 3 }[per[1]]; }
+  m = take(/\bpasado manana\b/); if (m) { d = new Date(now); d.setDate(d.getDate() + 2); hasDate = true; }
+  if (!hasDate && (m = take(/\bmanana\b/))) { d = new Date(now); d.setDate(d.getDate() + 1); hasDate = true; }
+  if (!hasDate && (m = take(/\bhoy\b/))) { d = new Date(now); hasDate = true; }
+  if (!hasDate && (m = take(/\b(?:el |este |proximo |el proximo )?(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/))) {
+    d = new Date(now); let diff = (DIAS.indexOf(m[1]) - now.getDay() + 7) % 7; if (diff === 0) diff = 7;
+    d.setDate(d.getDate() + diff); hasDate = true;
+  }
+  if (!hasDate && (m = take(/\bel (\d{1,2})(?: de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))?\b/))) {
+    d = new Date(now); const mes = m[2] ? MESES.indexOf(m[2]) : now.getMonth();
+    d.setMonth(mes, +m[1]); if (d < now && !hasDate) { if (m[2]) d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1); } hasDate = true;
+  }
+  if (!hasDate && h === null) return { title: clean(o), date: null };
+  if (!hasDate) { d = new Date(now); d.setHours(h, mi, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); return { title: clean(o), date: d }; }
+  d.setHours(h ?? 9, mi, 0, 0);
+  return { title: clean(o), date: d };
+}
+function clean(t) {
+  t = t.replace(/\s+/g, ' ').trim()
+    .replace(/^(recuérdame|recuerdame|recordarme|apúntame|apuntame|añade|anota)( que)?\s+/i, '')
+    .replace(/^(tengo que|hay que|que)\s+/i, '')
+    .replace(/(\s+(para|el|la|a|de|en|por|y|este|este próximo))+\s*$/i, '').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+}
+const pad = n => String(n).padStart(2, '0');
+const toLocalInput = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmt = d => d ? new Date(d).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Sin fecha';
+const isLate = t => t.due && new Date(t.due) < new Date();
+
+/* ---------- Voz ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function dictate() {
+  if (!SR) return toast('Tu navegador no admite dictado. Prueba Chrome o Safari.');
+  if (rec) { rec.stop(); return; }
+  rec = new SR(); rec.lang = 'es-ES'; rec.interimResults = true;
+  $('#mic').classList.add('on');
+  rec.onresult = e => { $('#in').value = [...e.results].map(r => r[0].transcript).join(' '); preview(); };
+  rec.onend = () => { $('#mic').classList.remove('on'); rec = null; if ($('#in').value.trim()) addTask(); };
+  rec.onerror = () => { $('#mic').classList.remove('on'); rec = null; toast('No te he oído. Inténtalo de nuevo.'); };
+  rec.start();
+}
+const TTS = { rate: 1, paused: false };
+function say(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel(); TTS.paused = false; $('#pz') && ($('#pz').textContent = '⏸ Pausa');
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'es-ES'; u.rate = TTS.rate; speechSynthesis.speak(u);
+}
+function speakText(t) {
+  let w = 'sin fecha';
+  if (t.due) { const d = new Date(t.due);
+    w = (isLate(t) ? 'vencida. Era ' : 'para ') + d.toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); }
+  return `${t.title}. ${w}.`;
+}
+
+/* ---------- Lista ---------- */
+let tasks = [];
+function preview() {
+  const r = parseNL($('#in').value);
+  $('#chip').textContent = r.date ? '📅 ' + fmt(r.date) + (r.title ? ' · ' + r.title : '') : '';
+}
+async function load() {
+  try { tasks = await api('GET'); } catch (e) { toast(e.message); }
+  tasks.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity));
+  renderList();
+}
+function renderList() {
+  const el = $('#list');
+  if (!tasks.length) { el.innerHTML = '<p class="empty">No tienes tareas. Escribe una arriba o pulsa 🎤 y dila en voz alta.</p>'; return; }
+  el.innerHTML = tasks.map(t => `<div class="t ${isLate(t) ? 'late' : ''}">
+    <div class="tx"><b></b><div class="when">${isLate(t) ? 'Vencida · ' : ''}${fmt(t.due)}</div></div>
+    <button data-e="${t.id}" aria-label="Editar">✏️</button><button data-d="${t.id}" aria-label="Eliminar">🗑️</button></div>`).join('');
+  [...el.querySelectorAll('b')].forEach((b, i) => b.textContent = tasks[i].title);
+}
+async function addTask() {
+  const raw = $('#in').value.trim(); if (!raw) return;
+  const r = parseNL(raw); const manual = $('#due').value;
+  const due = manual ? new Date(manual) : r.date;
+  try {
+    await api('POST', { title: r.title || raw, due: due ? due.toISOString() : null });
+    $('#in').value = ''; $('#due').value = ''; $('#chip').textContent = ''; toast('Tarea añadida'); load();
+  } catch (e) { toast(e.message); }
+}
+$('#in').addEventListener('input', preview);
+$('#in').addEventListener('keydown', e => e.key === 'Enter' && addTask());
+$('#add').onclick = addTask; $('#mic').onclick = dictate;
+$('#list').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.d) { await api('DELETE', null, '?id=' + b.dataset.d); toast('Tarea eliminada'); load(); }
+  if (b.dataset.e) { const t = tasks.find(x => x.id == b.dataset.e);
+    $('#et').value = t.title; $('#ed').value = t.due ? toLocalInput(new Date(t.due)) : ''; $('#dlg').dataset.id = t.id; $('#dlg').showModal(); }
+};
+$('#dlg').addEventListener('close', async () => {
+  if ($('#dlg').returnValue !== 'ok') return;
+  const d = $('#ed').value;
+  await api('PUT', { id: +$('#dlg').dataset.id, title: $('#et').value.trim(), due: d ? new Date(d).toISOString() : null });
+  toast('Cambios guardados'); load();
+});
+
+/* ---------- Repaso ---------- */
+let batch = [], idx = 0, started = false;
+async function startReview() {
+  started = true;
+  let all; try { all = await api('GET'); } catch (e) { return toast(e.message); }
+  all.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity)); // vencidas primero
+  batch = all.slice(0, 5); idx = 0; renderReview();
+}
+function renderReview() {
+  const rv = $('#rv');
+  if (!started) { rv.innerHTML = '<p class="empty">Te leo las tareas de 5 en 5.<br>Desliza a la izquierda para eliminar y a la derecha para guardar como hecha.</p><div class="ctl"><button class="p" id="go">Empezar repaso</button></div>'; $('#go').onclick = startReview; return; }
+  if (idx >= batch.length) {
+    speechSynthesis.cancel();
+    return rv.innerHTML = `<p class="empty">${batch.length ? 'Has terminado este grupo de 5.' : 'No te queda ninguna tarea pendiente. 🎉'}</p><div class="ctl"><button class="p" id="go">${batch.length ? 'Leer las siguientes 5' : 'Volver a cargar'}</button></div>`, $('#go').onclick = startReview;
+  }
+  const t = batch[idx], nx = batch[idx + 1];
+  rv.innerHTML = `<p class="cnt">Tarea ${idx + 1} de ${batch.length}</p>
+  <div class="deck">${nx ? '<div class="card back"></div>' : ''}
+    <div class="card ${isLate(t) ? 'late' : ''}" id="top"><span class="hint l">Eliminar</span><span class="hint r">Guardar</span>
+      <h2></h2><div class="when">${isLate(t) ? 'Vencida · ' : ''}${fmt(t.due)}</div></div></div>
+  <div class="act"><button class="del" id="bd">✕ Eliminar</button><button class="ok" id="bo">✓ Guardar</button></div>
+  <div class="ctl"><button id="pz">⏸ Pausa</button><button id="rp">🔁 Repetir</button>
+    <select id="sp" aria-label="Velocidad">${[.8, 1, 1.25, 1.5].map(v => `<option value="${v}" ${v == TTS.rate ? 'selected' : ''}>${v}×</option>`).join('')}</select></div>`;
+  $('#top h2').textContent = t.title;
+  $('#bd').onclick = () => fling(-1); $('#bo').onclick = () => fling(1);
+  $('#rp').onclick = () => say(speakText(t));
+  $('#pz').onclick = () => { if (TTS.paused) { speechSynthesis.resume(); TTS.paused = false; $('#pz').textContent = '⏸ Pausa'; } else { speechSynthesis.pause(); TTS.paused = true; $('#pz').textContent = '▶ Seguir'; } };
+  $('#sp').onchange = e => { TTS.rate = +e.target.value; say(speakText(t)); };
+  swipe($('#top')); say(speakText(t));
+}
+function swipe(el) {
+  let x0 = null;
+  el.onpointerdown = e => { x0 = e.clientX; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
+  el.onpointermove = e => { if (x0 === null) return; const dx = e.clientX - x0;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 25}deg)`;
+    el.querySelector('.hint.l').style.opacity = Math.min(1, Math.max(0, -dx / 90));
+    el.querySelector('.hint.r').style.opacity = Math.min(1, Math.max(0, dx / 90)); };
+  el.onpointerup = e => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 90) fling(dx > 0 ? 1 : -1); else { el.style.transition = 'transform .2s'; el.style.transform = ''; el.querySelectorAll('.hint').forEach(h => h.style.opacity = 0); } };
+}
+async function fling(dir) {
+  const t = batch[idx], el = $('#top'); if (!t || !el) return;
+  el.onpointerdown = null; el.style.transition = 'transform .25s, opacity .25s';
+  el.style.transform = `translateX(${dir * 500}px) rotate(${dir * 20}deg)`; el.style.opacity = 0;
+  try { dir < 0 ? await api('DELETE', null, '?id=' + t.id) : await api('PUT', { id: t.id, status: 'done' }); }
+  catch (e) { toast(e.message); }
+  toast(dir < 0 ? 'Eliminada' : 'Guardada como hecha');
+  setTimeout(() => { idx++; renderReview(); }, 220);
+}
+
+/* ---------- Pestañas y PWA ---------- */
+function tab(r) {
+  $('#vL').hidden = r; $('#vR').hidden = !r;
+  $('#tL').setAttribute('aria-selected', !r); $('#tR').setAttribute('aria-selected', r);
+  if (r) renderReview(); else { speechSynthesis.cancel(); started = false; load(); }
+}
+$('#tL').onclick = () => tab(false); $('#tR').onclick = () => tab(true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+load();
+</script>
+</body>
+</html>
