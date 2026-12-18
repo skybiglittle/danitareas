@@ -183,9 +183,9 @@ function say(text) {
   const u = new SpeechSynthesisUtterance(text); u.lang = 'es-ES'; u.rate = TTS.rate; speechSynthesis.speak(u);
 }
 function speakText(t) {
-  let w = 'sin fecha';
-  if (t.due) { const d = new Date(t.due);
-    w = (isLate(t) ? 'vencida. Era ' : 'para ') + d.toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); }
+  if (!t.due) return t.title;
+  const d = new Date(t.due);
+  const w = (isLate(t) ? 'vencida. Era ' : 'para ') + d.toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
   return `${t.title}. ${w}.`;
 }
 
