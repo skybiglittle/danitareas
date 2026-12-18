@@ -14,13 +14,14 @@ export default async function handler(req, res) {
       return res.json(await sql`SELECT * FROM tasks WHERE status = ${status} ORDER BY due NULLS LAST, id`);
     }
     if (req.method === 'POST') {
-      const [row] = await sql`INSERT INTO tasks (title, due) VALUES (${b.title}, ${b.due || null}) RETURNING *`;
+      const [row] = await sql`INSERT INTO tasks (title, due, recurrence) VALUES (${b.title}, ${b.due || null}, ${b.recurrence || null}) RETURNING *`;
       return res.status(201).json(row);
     }
     if (req.method === 'PUT') {
       const [row] = await sql`UPDATE tasks SET
         title  = COALESCE(${b.title ?? null}, title),
         due    = CASE WHEN ${'due' in b} THEN ${b.due || null}::timestamptz ELSE due END,
+        recurrence = CASE WHEN ${'recurrence' in b} THEN ${b.recurrence || null}::text ELSE recurrence END,
         status = COALESCE(${b.status ?? null}, status)
         WHERE id = ${b.id} RETURNING *`;
       return res.json(row);
