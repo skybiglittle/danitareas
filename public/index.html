@@ -45,6 +45,7 @@ input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;ba
 .card.back{transform:scale(.95) translateY(10px);opacity:.7}
 .act{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
 .act .del{color:var(--late);border-color:var(--late)}.act .ok{color:var(--ok);border-color:var(--ok)}
+.act .skip{grid-column:1/-1}
 .ctl{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
 .cnt{text-align:center;color:var(--mute);margin:0 0 6px}
 dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);width:min(92vw,440px)}
@@ -235,11 +236,14 @@ $('#dlg').addEventListener('close', async () => {
 
 /* ---------- Repaso ---------- */
 let batch = [], idx = 0, started = false;
+let skipped = new Set();
 async function startReview() {
   started = true;
   let all; try { all = await api('GET'); } catch (e) { return toast(e.message); }
   all.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity)); // vencidas primero
-  batch = all.slice(0, 5); idx = 0; renderReview();
+  const left = all.filter(t => !skipped.has(t.id));
+  if (!left.length) skipped.clear();
+  batch = (left.length ? left : all).slice(0, 5); idx = 0; renderReview();
 }
 function renderReview() {
   const rv = $('#rv');
@@ -253,11 +257,12 @@ function renderReview() {
   <div class="deck">${nx ? '<div class="card back"></div>' : ''}
     <div class="card ${isLate(t) ? 'late' : ''}" id="top"><span class="hint l">Eliminar</span><span class="hint r">Guardar</span>
       <h2></h2><div class="when">${isLate(t) ? 'Vencida · ' : ''}${fmt(t.due)}</div></div></div>
-  <div class="act"><button class="del" id="bd">✕ Eliminar</button><button class="ok" id="bo">✓ Guardar</button></div>
+  <div class="act"><button class="del" id="bd">✕ Eliminar</button><button class="ok" id="bo">✓ Guardar</button><button class="skip" id="bs">⏭ Saltar (dejar pendiente)</button></div>
   <div class="ctl"><button id="pz">⏸ Pausa</button><button id="rp">🔁 Repetir</button>
     <select id="sp" aria-label="Velocidad">${[.8, 1, 1.25, 1.5].map(v => `<option value="${v}" ${v == TTS.rate ? 'selected' : ''}>${v}×</option>`).join('')}</select></div>`;
   $('#top h2').textContent = t.title;
   $('#bd').onclick = () => fling(-1); $('#bo').onclick = () => fling(1);
+  $('#bs').onclick = () => { skipped.add(batch[idx].id); idx++; renderReview(); };
   $('#rp').onclick = () => say(speakText(t));
   $('#pz').onclick = () => { if (TTS.paused) { speechSynthesis.resume(); TTS.paused = false; $('#pz').textContent = '⏸ Pausa'; } else { speechSynthesis.pause(); TTS.paused = true; $('#pz').textContent = '▶ Seguir'; } };
   $('#sp').onchange = e => { TTS.rate = +e.target.value; say(speakText(t)); };
