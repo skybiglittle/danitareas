@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: tareas-voz
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_KEY
+        sync: false
